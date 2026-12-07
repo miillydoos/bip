@@ -23,6 +23,7 @@
 
   const CORES = { 1: '#3fd8ff', 2: '#ffb547', 3: '#7c6cff', 4: '#2ee6a6', 5: '#ff4fa3' };
   const PALETA = ['#3fd8ff', '#7c6cff', '#ff4fa3', '#2ee6a6', '#ffffff'];
+  const ACENTO_PADRAO = CORES[1];
 
   // -------------------------------------------------------------------
   //  Conteúdo
@@ -65,7 +66,8 @@
   // -------------------------------------------------------------------
   const $ = id => document.getElementById(id);
   const robo = $('robo');
-  const roboSvg = robo.querySelector('svg');
+  const roboArea = robo.parentElement;
+  const roboSvg = robo.querySelector('.robo-anima svg');
   const olhosEl = $('olhos');
   const legenda = $('legenda');
   const legendaTexto = $('legenda-texto');
@@ -78,8 +80,10 @@
   const numeroEl = $('numero');
   const numeroTextoEl = $('numero-texto');
   const statusEl = $('status');
-  const telaInicio = $('inicio');
-  const botaoIniciar = $('botao-iniciar');
+  const botaoAtivar = $('ativar');
+  const bootLista = $('boot');
+  const guia = $('guia');
+  const botaoFecharGuia = $('botao-fechar-guia');
   const botaoAjuda = $('botao-ajuda');
 
   // -------------------------------------------------------------------
@@ -106,6 +110,7 @@
   const olhos = tipo => { robo.dataset.olhos = tipo; };
   const boca = tipo => { robo.dataset.boca = tipo; };
   const olhar = (dx, dy) => { olhosEl.style.transform = `translate(${dx}px, ${dy}px)`; };
+  const acento = cor => roboArea.style.setProperty('--acento', cor);
 
   function mostrarChip(texto) { chip.textContent = texto; chip.classList.add('visivel'); }
   function esconderChip() { chip.classList.remove('visivel'); }
@@ -128,6 +133,7 @@
     olhos('normal');
     boca('repouso');
     olhar(0, 0);
+    acento(ACENTO_PADRAO);
     esconderChip();
     document.body.classList.remove('festa', 'varrendo');
   }
@@ -253,7 +259,16 @@
 
   const sfx = {
     gesto()     { const t = agora(); nota(880, t, .1, { vol: .07 }); nota(1320, t + .09, .14, { vol: .07 }); },
-    ligar()     { const t = agora(); [523, 784, 1047].forEach((f, i) => nota(f, t + i * .11, .3, { vol: .08 })); },
+    ligar() {
+      const t = agora();
+      nota(110, t, 1, { tipo: 'sawtooth', vol: .035, ataque: .35, corte: 1400, freqFim: 880 });
+      ruido(t, .9, { tipo: 'bandpass', freq: 300, freqFim: 5000, vol: .05, q: 2, ataque: .5 });
+    },
+    online() {
+      const t = agora();
+      [72, 76, 79, 84].forEach((n, i) => nota(freqNota(n), t + i * .07, .8, { tipo: 'triangle', vol: .06 }));
+      nota(freqNota(96), t + .3, .6, { vol: .025 });
+    },
     tic()       { nota(1200, agora(), .06, { vol: .06 }); },
     ja()        { nota(1760, agora(), .25, { tipo: 'triangle', vol: .1 }); },
     risada()    { const t = agora(); [660, 880, 660, 880].forEach((f, i) => nota(f, t + i * .09, .08, { tipo: 'triangle', vol: .06 })); },
@@ -455,10 +470,11 @@
     const duracao = tocarMusica();
     const batidaMs = 60000 / CONFIG.bpm;
     const aneis = setInterval(() => pulsoAneis(1, sortear(PALETA)), batidaMs * 2);
-    const luzes = setInterval(() => particulasSubindo(3), batidaMs);
+    const luzes = setInterval(() => { particulasSubindo(3); acento(sortear(PALETA)); }, batidaMs);
     await espera(duracao * 1000);
     clearInterval(aneis);
     clearInterval(luzes);
+    acento(CORES[3]);
     tirar('dancando');
     document.body.classList.remove('festa');
     estado('comemorando');
@@ -633,7 +649,8 @@
   //  Execução: uma ação por vez
   // -------------------------------------------------------------------
   let ocupado = false;
-  let iniciado = false;
+  let iniciado = false;   // o usuário já ativou o Bip
+  let pronto = false;     // a inicialização terminou e o robô já está no lugar
   let detector = null;
 
   // Estado da leitura dos gestos
@@ -658,8 +675,9 @@
 
   function executar(n) {
     if (!iniciado) return iniciar();
-    if (ocupado || !ACOES[n]) return;
+    if (!pronto || ocupado || guiaAberto() || !ACOES[n]) return;
     sfx.gesto();
+    acento(CORES[n]);
     rodar(ACOES[n]);
   }
 
@@ -692,7 +710,6 @@
       await video.play();
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
-      document.body.classList.add('camera-ligada');
       return true;
     } catch (erro) {
       console.error(erro);
@@ -751,18 +768,60 @@
     const w = canvas.width, h = canvas.height;
     pincel.clearRect(0, 0, w, h);
     if (!pontos) return;
-    const escala = Math.max(1, w / 640);
+    const e = Math.max(1, w / 640);
     const P = pontos.map(p => [p.x * w, p.y * h]);
     pincel.lineCap = 'round';
-    pincel.lineWidth = 3 * escala;
-    pincel.strokeStyle = 'rgba(255, 255, 255, .75)';
+    pincel.lineJoin = 'round';
+
+    // Moldura com cantos em volta da mão
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of P) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const folga = 18 * e;
+    x0 -= folga; y0 -= folga; x1 += folga; y1 += folga;
+    const canto = Math.min(26 * e, (x1 - x0) / 3, (y1 - y0) / 3);
+    pincel.strokeStyle = cor;
+    pincel.lineWidth = 2.5 * e;
+    pincel.beginPath();
+    for (const [x, y, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) {
+      pincel.moveTo(x + dx * canto, y);
+      pincel.lineTo(x, y);
+      pincel.lineTo(x, y + dy * canto);
+    }
+    pincel.stroke();
+
+    // Esqueleto
+    pincel.lineWidth = 2 * e;
+    pincel.strokeStyle = 'rgba(160, 235, 255, .7)';
     pincel.beginPath();
     for (const [a, b] of LIGACOES) { pincel.moveTo(...P[a]); pincel.lineTo(...P[b]); }
     pincel.stroke();
+
+    // Articulações
+    pincel.fillStyle = 'rgba(255, 255, 255, .9)';
+    pincel.beginPath();
+    P.forEach(([x, y], i) => {
+      if (PONTAS.includes(i)) return;
+      pincel.moveTo(x + 2.6 * e, y);
+      pincel.arc(x, y, 2.6 * e, 0, Math.PI * 2);
+    });
+    pincel.fill();
+
+    // Pontas dos dedos: anel colorido quando o dedo está levantado
     PONTAS.forEach((i, k) => {
+      const [x, y] = P[i];
       pincel.beginPath();
-      pincel.arc(...P[i], (dedos[k] ? 9 : 4.5) * escala, 0, Math.PI * 2);
-      pincel.fillStyle = dedos[k] ? cor : 'rgba(255, 255, 255, .7)';
+      if (dedos[k]) {
+        pincel.arc(x, y, 10 * e, 0, Math.PI * 2);
+        pincel.lineWidth = 2.5 * e;
+        pincel.strokeStyle = cor;
+        pincel.stroke();
+        pincel.beginPath();
+        pincel.arc(x, y, 4.5 * e, 0, Math.PI * 2);
+        pincel.fillStyle = cor;
+      } else {
+        pincel.arc(x, y, 3.5 * e, 0, Math.PI * 2);
+        pincel.fillStyle = 'rgba(255, 255, 255, .6)';
+      }
       pincel.fill();
     });
   }
@@ -848,39 +907,122 @@
   // -------------------------------------------------------------------
   //  Início, guia e controles
   // -------------------------------------------------------------------
-  async function acordar() {
-    tirar('dormindo');
-    olhos('feliz');
-    estado('comemorando');
-    sfx.ligar();
-    await espera(300);
-    await falar('Olá! Estou pronto. Mostre de um a cinco dedos para começar.');
+  // Uma linha do registro de inicialização: "› Câmera ........ OK"
+  function linhaBoot(texto, destaque = false) {
+    const li = document.createElement('li');
+    const rotulo = document.createElement('span');
+    rotulo.textContent = texto;
+    li.append(rotulo);
+    let situacao = null;
+    if (destaque) {
+      li.classList.add('destaque');
+    } else {
+      situacao = document.createElement('b');
+      situacao.textContent = '···';
+      li.append(document.createElement('i'), situacao);
+    }
+    bootLista.appendChild(li);
+    sfx.tic();
+    return {
+      aviso(t) { situacao.textContent = t; },
+      concluir(t = 'OK', ok = true) {
+        situacao.textContent = t;
+        li.classList.add(ok ? 'ok' : 'falha');
+      },
+    };
+  }
+
+  // Leva o robô do centro da tela para o lugar de trabalho, com transição suave
+  async function moverParaCanto() {
+    const antes = roboArea.getBoundingClientRect();
+    document.body.classList.remove('ligando');
+    document.body.classList.add('iniciado');
+    const depois = roboArea.getBoundingClientRect();
+    const escala = antes.height / depois.height;
+    const animacao = roboArea.animate([
+      { transform: `translate(${antes.left - depois.left}px, ${antes.top - depois.top}px) scale(${escala})` },
+      { transform: 'none' },
+    ], { duration: 1100, easing: 'cubic-bezier(.7, 0, .25, 1)' });
+    // Não depende só do fim da animação (aba em segundo plano pode atrasá-la)
+    await Promise.race([animacao.finished, espera(1200)]);
   }
 
   async function iniciar() {
     if (iniciado) return;
     iniciado = true;
-    fecharGuia();
-    botaoIniciar.textContent = 'Continuar';
-    document.body.classList.add('iniciado');
     ctx().resume();
     escolherVoz();
     if (temVoz) speechSynthesis.cancel();
+
+    botaoAtivar.hidden = true;
+    document.body.classList.add('ligando');
+    tirar('dormindo');
+    estado('ligando');
+    olhos('normal');
+    sfx.ligar();
+    pulsoAneis(3);
+
+    const camera = ligarCamera(); // o pedido de permissão aparece enquanto o robô liga
+
+    let linha = linhaBoot('Núcleo de energia');
+    await espera(450);
+    linha.concluir();
+    linha = linhaBoot('Visor óptico');
+    await espera(380);
+    linha.concluir();
+    linha = linhaBoot('Síntese de voz');
+    await espera(380);
+    linha.concluir(temVoz ? 'OK' : 'Indisponível', temVoz);
+
+    const linhaCamera = linhaBoot('Câmera');
+    const aviso = setTimeout(() => linhaCamera.aviso('Aguardando permissão'), 1500);
+    const cameraOk = await camera;
+    clearTimeout(aviso);
+    linhaCamera.concluir(cameraOk ? 'OK' : 'Falhou', cameraOk);
+
+    await espera(300);
+    linhaBoot('Sistema online', true);
+    sfx.online();
+    pulsoAneis(2);
+    await espera(800);
+
+    tirar('ligando');
+    if (cameraOk) document.body.classList.add('camera-ligada');
+    await moverParaCanto();
+    document.querySelectorAll('.inicial').forEach(el => el.remove());
+    pronto = true;
+
     rodar(acordar);
-    if (await ligarCamera()) await carregarDetector();
+    if (cameraOk) carregarDetector();
   }
 
-  function abrirGuia() { telaInicio.classList.remove('escondido'); botaoIniciar.focus(); }
-  function fecharGuia() { telaInicio.classList.add('escondido'); }
+  async function acordar() {
+    olhos('feliz');
+    estado('comemorando');
+    pulsoAneis(2);
+    await falar('Olá, eu sou o Bip! Mostre de um a cinco dedos para começar.');
+  }
 
-  botaoIniciar.addEventListener('click', () => (iniciado ? fecharGuia() : iniciar()));
+  function abrirGuia() {
+    guia.classList.add('aberto');
+    guia.setAttribute('aria-hidden', 'false');
+    botaoFecharGuia.focus();
+  }
+  function fecharGuia() {
+    guia.classList.remove('aberto');
+    guia.setAttribute('aria-hidden', 'true');
+  }
+  const guiaAberto = () => guia.classList.contains('aberto');
+
+  botaoAtivar.addEventListener('click', iniciar);
   botaoAjuda.addEventListener('click', abrirGuia);
-  telaInicio.addEventListener('click', e => { if (iniciado && e.target === telaInicio) fecharGuia(); });
-  robo.addEventListener('click', () => { if (iniciado && !ocupado) rodar(cutucar); });
+  botaoFecharGuia.addEventListener('click', fecharGuia);
+  guia.addEventListener('click', e => { if (e.target === guia) fecharGuia(); });
+  robo.addEventListener('click', () => { if (pronto && !ocupado) rodar(cutucar); });
 
   addEventListener('keydown', e => {
-    if (e.key === 'Escape' && iniciado) return fecharGuia();
-    if (e.repeat) return;
+    if (e.key === 'Escape') return fecharGuia();
+    if (e.repeat || guiaAberto()) return;
     const n = Number(e.key);
     if (!(n >= 1 && n <= 5)) return;
     if (ouvintesGesto.length) return notificarGesto(n, performance.now());
