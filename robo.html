@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bip, o robô fofo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --tinta: #3d3a66;
+    --tinta-suave: #7a78a3;
+    --coral: #ff6f9c;
+    --lavanda: #9b7bff;
+    --batida: .4286s; /* 140 batidas por minuto */
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+
+  body {
+    font-family: "Fredoka", "Segoe UI", system-ui, sans-serif;
+    color: var(--tinta);
+    background: linear-gradient(160deg, #fdf0ff 0%, #eaf1ff 45%, #e4fbf4 100%);
+    overflow: hidden;
+  }
+  body.camera-ligada { background: #1b1936; }
+
+  /* ---------- Câmera em tela cheia (imagem inteira, sem cortar) ---------- */
+  .camera { position: fixed; inset: 0; }
+  .camera video, .camera canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain;
+    transform: scaleX(-1);
+    opacity: 0; transition: opacity .4s;
+  }
+  body.camera-ligada .camera video, body.camera-ligada .camera canvas { opacity: 1; }
+
+  /* ---------- Festa (dança) ---------- */
+  #escuro { position: fixed; inset: 0; background: rgba(25, 15, 70, .5); opacity: 0; transition: opacity .5s; pointer-events: none; }
+  #luzes { position: fixed; inset: 0; opacity: 0; transition: opacity .5s; pointer-events: none; mix-blend-mode: screen; overflow: hidden; }
+  body.festa #escuro { opacity: 1; }
+  body.festa #luzes { opacity: .85; }
+  #luzes i {
+    position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%;
+    background: radial-gradient(closest-side, currentColor, transparent);
+    animation: moverLuz calc(var(--batida) * 4) ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  #luzes i:nth-child(1) { color: #ff6f9c; left: -15vmax; top: -20vmax; }
+  #luzes i:nth-child(2) { color: #3fa2ff; right: -15vmax; top: -10vmax; animation-delay: calc(var(--batida) * -1); }
+  #luzes i:nth-child(3) { color: #2fbf96; left: 5vmax; bottom: -30vmax; animation-delay: calc(var(--batida) * -2); }
+  #luzes i:nth-child(4) { color: #ffc24b; right: 0; bottom: -25vmax; animation-delay: calc(var(--batida) * -3); }
+  @keyframes moverLuz { from { transform: translate(0, 0) scale(1); } to { transform: translate(15%, 10%) scale(1.2); } }
+
+  /* ---------- Contador de dedos (canto superior) ---------- */
+  .painel {
+    --progresso: 0;
+    position: fixed; top: 18px; left: 18px; z-index: 10;
+    display: none; align-items: center; gap: 12px;
+    padding: 10px 18px 12px 14px;
+    background: rgba(255, 255, 255, .9); border-radius: 22px;
+    box-shadow: 0 8px 24px rgba(30, 20, 80, .2);
+    overflow: hidden; max-width: min(440px, 70vw);
+  }
+  body.iniciado .painel { display: flex; }
+  .painel b { font-size: 40px; font-weight: 700; line-height: 1; min-width: 28px; text-align: center; color: var(--cor-atual, var(--tinta)); }
+  .painel-texto { display: flex; flex-direction: column; }
+  .painel-texto small { font-size: 13px; color: var(--tinta-suave); }
+  .painel-texto span { font-size: 15px; line-height: 1.3; }
+  .painel.erro { background: #ffe3ea; color: #b3264f; }
+  .barra {
+    position: absolute; left: 0; bottom: 0; height: 5px;
+    width: calc(var(--progresso) * 100%); background: var(--cor-atual, transparent);
+  }
+
+  /* ---------- Robô (canto inferior esquerdo) ---------- */
+  .robo-area {
+    position: fixed; left: 2vw; bottom: 1vh; z-index: 5;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  #robo {
+    position: relative;
+    height: min(56vh, 520px);
+    aspect-ratio: 300 / 440;
+    transform-origin: 50% 55%;
+    cursor: pointer;
+    will-change: transform;
+  }
+  .halo {
+    position: absolute; inset: 2% -22% 6%; border-radius: 50%;
+    background: radial-gradient(closest-side, currentColor, transparent);
+    color: rgba(255, 255, 255, .45);
+    pointer-events: none;
+  }
+  .robo-anima { position: relative; width: 100%; height: 100%; animation: flutuar 2.6s ease-in-out infinite alternate; will-change: transform; }
+  #robo svg { width: 100%; height: 100%; overflow: visible; display: block; transform-origin: 50% 90%; transition: transform .3s; }
+  .sombra-chao {
+    width: 70%; height: 26px; margin-top: -22px; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(20, 15, 60, .35), transparent);
+  }
+
+  /* Balão de fala (à direita da cabeça do robô) */
+  .balao {
+    position: absolute; left: 80%; top: 12%;
+    width: max-content; max-width: min(360px, 42vw);
+    padding: 16px 20px;
+    background: #fff; border-radius: 24px;
+    box-shadow: 0 12px 30px rgba(30, 20, 80, .25);
+    font-size: 20px; line-height: 1.35; font-weight: 500;
+    opacity: 0; transform: scale(.85) translateY(10px); transform-origin: 0% 100%;
+    transition: opacity .25s, transform .3s cubic-bezier(.34, 1.56, .64, 1);
+    z-index: 6; pointer-events: none;
+  }
+  .balao::before {
+    content: ""; position: absolute; left: -10px; bottom: 18px;
+    border: 12px solid transparent; border-right-color: #fff; border-left: 0;
+  }
+  .balao.visivel { opacity: 1; transform: none; }
+
+  .icone-cabeca {
+    position: absolute; left: 50%; top: -9%;
+    font-size: 54px;
+    transform: translateX(-50%) scale(0);
+    transition: transform .35s cubic-bezier(.34, 1.56, .64, 1);
+    pointer-events: none;
+  }
+  .icone-cabeca.visivel { transform: translateX(-50%) scale(1); animation: balancarIcone 1s ease-in-out infinite alternate; }
+  @keyframes balancarIcone { from { rotate: -8deg; } to { rotate: 8deg; } }
+
+  .zzz { position: absolute; left: 70%; top: 6%; pointer-events: none; display: none; }
+  .robo.dormindo .zzz { display: block; }
+  .zzz span { position: absolute; font-weight: 700; color: var(--lavanda); opacity: 0; animation: zzz 3s ease-out infinite; }
+  .zzz span:nth-child(1) { font-size: 20px; }
+  .zzz span:nth-child(2) { font-size: 28px; animation-delay: 1s; }
+  .zzz span:nth-child(3) { font-size: 36px; animation-delay: 2s; }
+  @keyframes zzz { 0% { transform: translate(0, 0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(40px, -70px); opacity: 0; } }
+
+  /* ---------- Partes do robô (SVG) ---------- */
+  @keyframes flutuar { from { transform: translateY(0); } to { transform: translateY(-10px); } }
+  .robo.dormindo .robo-anima { animation-duration: 4s; }
+
+  .braco, .braco .mexe { transform-box: fill-box; transform-origin: 50% 8%; }
+  .braco { transition: transform .45s cubic-bezier(.34, 1.56, .64, 1); }
+  #cabeca { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .4s; }
+  .perna { transform-box: fill-box; }
+  #olhos { transition: transform .25s ease-out; }
+
+  .piscar { transform-box: fill-box; transform-origin: center; animation: piscar 4.6s infinite; }
+  @keyframes piscar { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+
+  .lampada, .lampada-halo { animation: brilhar 1.6s ease-in-out infinite alternate; }
+  @keyframes brilhar { from { opacity: .7; } to { opacity: 1; } }
+  .robo.dormindo .lampada { fill: #cfcbe9; animation: none; }
+  .robo.dormindo .lampada-halo { opacity: 0; animation: none; }
+
+  .coracao-peito { transform-box: fill-box; transform-origin: center; animation: bater 1.2s ease-in-out infinite; }
+  @keyframes bater { 0%, 50%, 100% { transform: scale(1); } 15% { transform: scale(1.15); } 30% { transform: scale(1.04); } }
+
+  /* Olhos e boca: só uma variação aparece por vez */
+  .ov, .bc { display: none; }
+  .robo[data-olhos="normal"] .ov-normal,
+  .robo[data-olhos="feliz"] .ov-feliz,
+  .robo[data-olhos="fechado"] .ov-fechado,
+  .robo[data-olhos="coracao"] .ov-coracao,
+  .robo[data-olhos="estrela"] .ov-estrela { display: inline; }
+  .robo[data-boca="sorriso"] .bc-sorriso,
+  .robo[data-boca="risada"] .bc-risada,
+  .robo[data-boca="o"] .bc-o { display: inline; }
+  .bc-falar { display: none; transform-box: fill-box; transform-origin: center; }
+  .robo.falando .bc { display: none; }
+  .robo.falando .bc-falar { display: inline; animation: falar .16s ease-in-out infinite alternate; }
+  @keyframes falar { from { transform: scaleY(.3); } to { transform: scaleY(1); } }
+  .ov-coracao path { transform-box: fill-box; transform-origin: center; animation: bater .8s ease-in-out infinite; }
+  .ov-estrela polygon { transform-box: fill-box; transform-origin: center; animation: girarEstrela 1.4s linear infinite; }
+  @keyframes girarEstrela { to { transform: rotate(360deg); } }
+
+  /* Acenando (1 dedo) */
+  .robo.acenando #braco-dir { transform: rotate(-150deg); }
+  .robo.acenando #braco-dir .mexe { animation: mexer .32s ease-in-out infinite alternate; }
+  @keyframes mexer { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+
+  /* Pensando */
+  .robo.pensando #braco-dir { transform: rotate(120deg); }
+  .robo.pensando #cabeca { transform: rotate(7deg); }
+
+  /* Comemorando: braços para cima */
+  .robo.comemorando #braco-esq { transform: rotate(155deg); }
+  .robo.comemorando #braco-dir { transform: rotate(-155deg); }
+  .robo.comemorando .braco .mexe { animation: mexer .25s ease-in-out infinite alternate; }
+  .robo.comemorando .robo-anima { animation: pular .5s ease-in-out infinite; }
+
+  /* Tímido: mãos no rosto */
+  .robo.timido #braco-esq { transform: rotate(-150deg); }
+  .robo.timido #braco-dir { transform: rotate(150deg); }
+
+  /* Rindo: mãos na barriga e tremidinha */
+  .robo.rindo #braco-esq { transform: rotate(-40deg); }
+  .robo.rindo #braco-dir { transform: rotate(40deg); }
+  .robo.rindo svg { animation: tremer .12s linear infinite; }
+  @keyframes tremer { 0%, 100% { transform: rotate(-2.5deg); } 50% { transform: rotate(2.5deg); } }
+
+  /* Dançando (3 dedos) */
+  .robo.dancando .robo-anima { animation: pular var(--batida) ease-in-out infinite; }
+  .robo.dancando svg { animation: balancar calc(var(--batida) * 2) ease-in-out infinite; }
+  .robo.dancando #braco-esq { animation: dancaEsq calc(var(--batida) * 2) ease-in-out infinite; }
+  .robo.dancando #braco-dir { animation: dancaDir calc(var(--batida) * 2) ease-in-out infinite; }
+  .robo.dancando #cabeca { animation: cabecaDanca var(--batida) ease-in-out infinite alternate; }
+  .robo.dancando #perna-esq { animation: pernaPula calc(var(--batida) * 2) ease-in-out infinite; }
+  .robo.dancando #perna-dir { animation: pernaPula calc(var(--batida) * 2) ease-in-out infinite calc(var(--batida) * -1); }
+  .robo.dancando .lampada { animation: lampadaDisco calc(var(--batida) * 4) steps(1) infinite; }
+  @keyframes pular { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
+  @keyframes balancar { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+  @keyframes dancaEsq { 0%, 100% { transform: rotate(30deg); } 50% { transform: rotate(150deg); } }
+  @keyframes dancaDir { 0%, 100% { transform: rotate(-150deg); } 50% { transform: rotate(-30deg); } }
+  @keyframes cabecaDanca { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
+  @keyframes pernaPula { 0%, 50%, 100% { transform: translateY(0); } 25% { transform: translateY(-10px); } }
+  @keyframes lampadaDisco { 0% { fill: #ff6f9c; } 25% { fill: #ffc24b; } 50% { fill: #2fbf96; } 75% { fill: #3fa2ff; } }
+
+  /* Agachar e foguete (5 dedos) */
+  .robo.agachado svg { transform: scaleY(.88); }
+  #fogo { opacity: 0; transition: opacity .2s; }
+  .robo.foguete #fogo { opacity: 1; }
+  #fogo path { transform-box: fill-box; transform-origin: 50% 0%; animation: chama .08s ease-in-out infinite alternate; }
+  @keyframes chama { from { transform: scaleY(.8); } to { transform: scaleY(1.2); } }
+
+  /* Arco-íris (5 dedos) */
+  .robo.arco-iris #gradCorpo stop:first-child { animation: corA 1.2s linear infinite; }
+  .robo.arco-iris #gradCorpo stop:last-child { animation: corB 1.2s linear infinite; }
+  .robo.arco-iris .halo { animation: haloCores 1.2s linear infinite; }
+  @keyframes corA { 0%, 100% { stop-color: #ffe0ec; } 25% { stop-color: #fff3c4; } 50% { stop-color: #d6f8ec; } 75% { stop-color: #dbe9ff; } }
+  @keyframes corB { 0%, 100% { stop-color: #ffb3cd; } 25% { stop-color: #ffd97a; } 50% { stop-color: #8fe5c9; } 75% { stop-color: #a9c9ff; } }
+  @keyframes haloCores {
+    0%, 100% { color: rgba(255, 111, 156, .8); }
+    25% { color: rgba(255, 194, 75, .8); }
+    50% { color: rgba(47, 191, 150, .8); }
+    75% { color: rgba(63, 162, 255, .8); }
+  }
+
+  /* ---------- Tela inicial ---------- */
+  .inicio {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+    padding-left: min(30vw, 420px);
+    transition: opacity .4s;
+  }
+  .inicio.escondido { opacity: 0; pointer-events: none; }
+  .inicio-cartao {
+    max-width: 460px; padding: 36px 44px; text-align: center;
+    background: rgba(255, 255, 255, .92); border-radius: 32px;
+    box-shadow: 0 16px 40px rgba(77, 70, 140, .18);
+  }
+  .inicio-cartao h1 { font-size: 52px; font-weight: 700; line-height: 1; }
+  .inicio-cartao h1 span { font-size: 24px; font-weight: 500; color: var(--coral); margin-left: 6px; }
+  .inicio-cartao p { margin: 14px 0 24px; font-size: 19px; color: var(--tinta-suave); line-height: 1.4; }
+  .inicio-cartao small { display: block; margin-top: 18px; font-size: 14px; color: var(--tinta-suave); line-height: 1.4; }
+
+  .botao {
+    font: inherit; font-size: 22px; font-weight: 600; color: #fff;
+    background: linear-gradient(180deg, #ff86ad, #ff5f92);
+    border: 0; border-radius: 999px; padding: 15px 32px; cursor: pointer;
+    box-shadow: 0 8px 20px rgba(255, 95, 146, .45);
+    transition: transform .15s, box-shadow .15s;
+  }
+  .botao:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(255, 95, 146, .5); }
+  .botao:active { transform: translateY(1px); }
+
+  #efeitos { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 20; }
+  .particula { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+  .particula.emoji { font-size: 34px; }
+</style>
+</head>
+<body>
+
+<div class="camera">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="desenho"></canvas>
+</div>
+<div id="escuro" aria-hidden="true"></div>
+<div id="luzes" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+<div id="painel" class="painel" role="status" aria-live="polite">
+  <b id="numero">–</b>
+  <div class="painel-texto">
+    <small id="numero-texto">dedos</small>
+    <span id="status">Ligando a câmera…</span>
+  </div>
+  <i class="barra"></i>
+</div>
+
+<div class="robo-area">
+  <div id="balao" class="balao"></div>
+
+  <div id="robo" class="robo dormindo" data-olhos="fechado" data-boca="sorriso">
+    <div class="halo"></div>
+    <div class="robo-anima">
+      <svg viewBox="0 0 300 440" aria-label="Robô Bip">
+        <defs>
+          <linearGradient id="gradCorpo" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/>
+            <stop offset="1" stop-color="#dfe6ff"/>
+          </linearGradient>
+          <linearGradient id="gradTela" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#33357a"/>
+            <stop offset="1" stop-color="#1d1f4b"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Fogo do foguete -->
+        <g id="fogo">
+          <path d="M108 386 Q120 444 132 386 Z" fill="#ff9f43"/>
+          <path d="M114 386 Q120 422 126 386 Z" fill="#ffe066"/>
+          <path d="M168 386 Q180 444 192 386 Z" fill="#ff9f43"/>
+          <path d="M174 386 Q180 422 186 386 Z" fill="#ffe066"/>
+        </g>
+
+        <!-- Pernas -->
+        <g id="perna-esq" class="perna">
+          <rect x="106" y="334" width="28" height="38" rx="12" fill="#cfd8f5"/>
+          <rect x="96" y="364" width="48" height="22" rx="11" fill="#ff9cbb"/>
+        </g>
+        <g id="perna-dir" class="perna">
+          <rect x="166" y="334" width="28" height="38" rx="12" fill="#cfd8f5"/>
+          <rect x="156" y="364" width="48" height="22" rx="11" fill="#ff9cbb"/>
+        </g>
+
+        <!-- Corpo -->
+        <g id="tronco">
+          <circle cx="64" cy="245" r="15" fill="#e3e9ff"/>
+          <circle cx="236" cy="245" r="15" fill="#e3e9ff"/>
+          <rect x="66" y="220" width="168" height="128" rx="48" fill="url(#gradCorpo)" stroke="#d6def8" stroke-width="3"/>
+          <rect x="104" y="246" width="92" height="70" rx="24" fill="#f1f4ff" stroke="#dfe5fb" stroke-width="2"/>
+          <path class="coracao-peito" d="M150 297 C128 283, 136 259, 150 272 C164 259, 172 283, 150 297 Z" fill="#ff6f9c"/>
+          <circle cx="128" cy="331" r="5" fill="#4fd1ab"/>
+          <circle cx="150" cy="331" r="5" fill="#ffc24b"/>
+          <circle cx="172" cy="331" r="5" fill="#5fb4ff"/>
+        </g>
+
+        <!-- Pescoço -->
+        <rect x="130" y="208" width="40" height="18" rx="6" fill="#cfd8f5"/>
+
+        <!-- Cabeça -->
+        <g id="cabeca">
+          <line x1="150" y1="74" x2="150" y2="46" stroke="#c3cdf0" stroke-width="6" stroke-linecap="round"/>
+          <circle class="lampada-halo" cx="150" cy="38" r="18" fill="#ffc24b" opacity=".3"/>
+          <circle class="lampada" cx="150" cy="38" r="11" fill="#ffc24b"/>
+          <circle cx="146" cy="34" r="3" fill="#fff" opacity=".8"/>
+
+          <rect x="42" y="122" width="20" height="50" rx="10" fill="#ff9cbb"/>
+          <rect x="238" y="122" width="20" height="50" rx="10" fill="#ff9cbb"/>
+          <rect x="58" y="72" width="184" height="146" rx="60" fill="url(#gradCorpo)" stroke="#d6def8" stroke-width="3"/>
+          <ellipse cx="104" cy="90" rx="22" ry="7" fill="#fff" opacity=".9" transform="rotate(-18 104 90)"/>
+          <rect x="80" y="98" width="140" height="96" rx="40" fill="url(#gradTela)"/>
+          <path d="M98 112 Q110 104 126 104" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".18"/>
+
+          <g id="olhos">
+            <g class="ov ov-normal">
+              <g class="piscar">
+                <ellipse cx="122" cy="142" rx="19" ry="23" fill="#8af5ff" opacity=".2"/>
+                <ellipse cx="178" cy="142" rx="19" ry="23" fill="#8af5ff" opacity=".2"/>
+                <ellipse cx="122" cy="142" rx="14" ry="18" fill="#8af5ff"/>
+                <ellipse cx="178" cy="142" rx="14" ry="18" fill="#8af5ff"/>
+                <circle cx="127" cy="134" r="5" fill="#fff"/>
+                <circle cx="183" cy="134" r="5" fill="#fff"/>
+                <circle cx="117" cy="150" r="2.5" fill="#fff" opacity=".7"/>
+                <circle cx="173" cy="150" r="2.5" fill="#fff" opacity=".7"/>
+              </g>
+            </g>
+            <g class="ov ov-feliz" stroke="#8af5ff" stroke-width="7" stroke-linecap="round" fill="none">
+              <path d="M108 148 Q122 128 136 148"/>
+              <path d="M164 148 Q178 128 192 148"/>
+            </g>
+            <g class="ov ov-fechado" stroke="#8af5ff" stroke-width="6" stroke-linecap="round" fill="none">
+              <path d="M108 142 Q122 152 136 142"/>
+              <path d="M164 142 Q178 152 192 142"/>
+            </g>
+            <g class="ov ov-coracao" fill="#ff6f9c">
+              <path d="M122 154 C102 140, 110 122, 122 134 C134 122, 142 140, 122 154 Z"/>
+              <path d="M178 154 C158 140, 166 122, 178 134 C190 122, 198 140, 178 154 Z"/>
+            </g>
+            <g class="ov ov-estrela" fill="#ffd166">
+              <polygon points="122,127 125.8,136.7 136.3,137.4 128.2,144 130.8,154.1 122,148.5 113.2,154.1 115.8,144 107.7,137.4 118.2,136.7"/>
+              <polygon points="178,127 181.8,136.7 192.3,137.4 184.2,144 186.8,154.1 178,148.5 169.2,154.1 171.8,144 163.7,137.4 174.2,136.7"/>
+            </g>
+          </g>
+
+          <circle cx="98" cy="174" r="10" fill="#ff8fb1" opacity=".55"/>
+          <circle cx="202" cy="174" r="10" fill="#ff8fb1" opacity=".55"/>
+
+          <g id="boca">
+            <path class="bc bc-sorriso" d="M138 172 Q150 183 162 172" stroke="#8af5ff" stroke-width="5" stroke-linecap="round" fill="none"/>
+            <ellipse class="bc-falar" cx="150" cy="177" rx="9" ry="7" fill="#8af5ff"/>
+            <g class="bc bc-risada">
+              <path d="M134 170 Q150 194 166 170 Z" fill="#8af5ff"/>
+              <path d="M142 183 Q150 177 158 183 Q150 191 142 183 Z" fill="#ff8fb1"/>
+            </g>
+            <circle class="bc bc-o" cx="150" cy="178" r="6" stroke="#8af5ff" stroke-width="4" fill="none"/>
+          </g>
+        </g>
+
+        <!-- Braços (desenhados por último para ficarem na frente) -->
+        <g id="braco-esq" class="braco">
+          <g class="mexe">
+            <rect x="50" y="238" width="28" height="70" rx="14" fill="url(#gradCorpo)" stroke="#d6def8" stroke-width="3"/>
+            <circle cx="64" cy="314" r="16" fill="#ff9cbb"/>
+          </g>
+        </g>
+        <g id="braco-dir" class="braco">
+          <g class="mexe">
+            <rect x="222" y="238" width="28" height="70" rx="14" fill="url(#gradCorpo)" stroke="#d6def8" stroke-width="3"/>
+            <circle cx="236" cy="314" r="16" fill="#ff9cbb"/>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <div id="icone-cabeca" class="icone-cabeca"></div>
+    <div class="zzz" aria-hidden="true"><span>z</span><span>z</span><span>Z</span></div>
+  </div>
+  <div class="sombra-chao"></div>
+</div>
+
+<div id="efeitos" aria-hidden="true"></div>
+
+<div id="inicio" class="inicio">
+  <div class="inicio-cartao">
+    <h1>Bip <span>o robô fofo</span></h1>
+    <p>Levante de 1 a 5 dedinhos para a câmera e veja o que eu faço!</p>
+    <button id="botao-iniciar" class="botao" autofocus>Acordar o Bip ▶</button>
+    <small>O navegador vai pedir para usar a câmera: clique em “Permitir”.<br>As teclas 1 a 5 também funcionam.</small>
+  </div>
+</div>
+
+<script type="module">
+// =====================================================================
+//  Configurações
+// =====================================================================
+const VERSAO_MEDIAPIPE = '0.10.14';
+const CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VERSAO_MEDIAPIPE}`;
+const MODELO_MAO = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const SEGURAR_MS = 450;      // quanto tempo segurar os dedos antes do robô reagir
+const QUADROS_SUAVIZAR = 5;  // quantos quadros usar para evitar que a contagem fique pulando
+const LIMITE_DEDO = 1.1;     // dedo levantado: ponta mais longe do pulso que a junta do meio
+const LIMITE_POLEGAR = 1.0;  // polegar aberto: ponta mais longe do dedinho que a junta
+const VOZ_TOM = 1.35;        // voz mais fininha = mais fofa
+const VOZ_VELOCIDADE = 1.05;
+
+// =====================================================================
+//  Textos do robô
+// =====================================================================
+const CURIOSIDADES = [
+  { tipo: 'fato', texto: 'Você sabia que o polvo tem três corações e sangue azul?' },
+  { tipo: 'fato', texto: 'Você sabia que as borboletas sentem o gosto das coisas com os pés?' },
+  { tipo: 'fato', texto: 'Você sabia que um dia em Vênus dura mais do que um ano inteiro lá?' },
+  { tipo: 'fato', texto: 'Você sabia que os flamingos ficam cor-de-rosa por causa da comida que eles comem?' },
+  { tipo: 'fato', texto: 'Você sabia que os golfinhos dormem com metade do cérebro de cada vez?' },
+  { tipo: 'fato', texto: 'Você sabia que a luz do Sol demora uns oito minutos para chegar até a Terra?' },
+  { tipo: 'fato', texto: 'Você sabia que, no cavalo-marinho, quem carrega os ovinhos na barriga é o papai?' },
+  { tipo: 'fato', texto: 'Você sabia que os coalas dormem até vinte horas por dia? Que preguicinha!' },
+  { tipo: 'fato', texto: 'Você sabia que as abelhas fazem uma dancinha para mostrar onde estão as flores?' },
+  { tipo: 'fato', texto: 'Você sabia que a estrela-do-mar não tem cérebro?' },
+  { tipo: 'pergunta', texto: 'Se você pudesse ter um superpoder, qual seria? Eu queria voar bem alto!' },
+  { tipo: 'pergunta', texto: 'Qual é o seu animal favorito? O meu é o polvo, porque ele tem oito braços para dar abraços!' },
+  { tipo: 'pergunta', texto: 'Se você fosse um robô, qual seria o seu nome? Eu adoro o meu: Bip!' },
+  { tipo: 'pergunta', texto: 'Qual é a sua comida favorita? A minha é bateria com cobertura de parafuso!' },
+  { tipo: 'pergunta', texto: 'Se você pudesse visitar qualquer planeta, qual escolheria? Eu iria para Saturno, por causa dos anéis!' },
+];
+
+const PIADAS = [
+  { pergunta: 'Por que o livro de matemática ficou triste?', resposta: 'Porque ele tinha muitos problemas!' },
+  { pergunta: 'O que o tomate foi fazer no banco?', resposta: 'Tirar extrato!' },
+  { pergunta: 'Qual é o doce preferido do átomo?', resposta: 'Pé de molécula!' },
+  { pergunta: 'O que o zero disse para o oito?', resposta: 'Que cinto bonito!' },
+  { pergunta: 'Por que o robô foi ao médico?', resposta: 'Porque ele estava com um vírus!' },
+];
+
+const CHARADAS = [
+  { pergunta: 'Tem dentes, mas não morde.', resposta: 'o pente' },
+  { pergunta: 'Quanto mais se tira, maior fica.', resposta: 'o buraco' },
+  { pergunta: 'Cai em pé e corre deitado.', resposta: 'a chuva' },
+  { pergunta: 'Tem pescoço, mas não tem cabeça.', resposta: 'a garrafa' },
+  { pergunta: 'Anda com os pés na cabeça.', resposta: 'o piolho' },
+];
+
+// =====================================================================
+//  Elementos da página
+// =====================================================================
+const $ = id => document.getElementById(id);
+const robo = $('robo');
+const roboSvg = robo.querySelector('svg');
+const olhosEl = $('olhos');
+const balao = $('balao');
+const iconeCabeca = $('icone-cabeca');
+const efeitos = $('efeitos');
+const video = $('video');
+const canvas = $('desenho');
+const pincel = canvas.getContext('2d');
+const painel = $('painel');
+const numeroEl = $('numero');
+const numeroTextoEl = $('numero-texto');
+const statusEl = $('status');
+const botaoIniciar = $('botao-iniciar');
+
+// =====================================================================
+//  Utilidades
+// =====================================================================
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const aleatorio = (min, max) => min + Math.random() * (max - min);
+const sortear = lista => lista[Math.floor(Math.random() * lista.length)];
+const jaUsados = {};
+function sortearSemRepetir(chave, lista) {
+  const usados = (jaUsados[chave] ||= []);
+  if (usados.length >= lista.length) usados.length = 0;
+  const livres = lista.filter(item => !usados.includes(item));
+  const escolhido = sortear(livres);
+  usados.push(escolhido);
+  return escolhido;
+}
+
+// =====================================================================
+//  Estados do robô
+// =====================================================================
+const ESTADOS = ['acenando', 'pensando', 'comemorando', 'timido', 'rindo', 'dancando', 'agachado', 'foguete', 'arco-iris', 'falando'];
+const estado = (...nomes) => robo.classList.add(...nomes);
+const tirar = (...nomes) => robo.classList.remove(...nomes);
+const olhos = tipo => { robo.dataset.olhos = tipo; };
+const boca = tipo => { robo.dataset.boca = tipo; };
+const olhar = (dx, dy) => { olhosEl.style.transform = `translate(${dx}px, ${dy}px)`; };
+
+function mostrarIcone(emoji) { iconeCabeca.textContent = emoji; iconeCabeca.classList.add('visivel'); }
+function esconderIcone() { iconeCabeca.classList.remove('visivel'); }
+
+let timerBalao;
+function mostrarBalao(texto) { clearTimeout(timerBalao); balao.textContent = texto; balao.classList.add('visivel'); }
+function esconderBalao(atraso = 0) { clearTimeout(timerBalao); timerBalao = setTimeout(() => balao.classList.remove('visivel'), atraso); }
+
+function resetarRobo() {
+  robo.getAnimations().forEach(a => a.cancel());
+  tirar(...ESTADOS);
+  olhos('normal');
+  boca('sorriso');
+  olhar(0, 0);
+  esconderIcone();
+  document.body.classList.remove('festa');
+}
+
+// =====================================================================
+//  Voz
+// =====================================================================
+let voz = null;
+function escolherVoz() {
+  if (!('speechSynthesis' in window)) return;
+  const todas = speechSynthesis.getVoices();
+  const br = todas.filter(v => /^pt[-_]BR/i.test(v.lang));
+  const pt = br.length ? br : todas.filter(v => /^pt/i.test(v.lang));
+  const preferidas = ['Francisca', 'Thalita', 'Leila', 'Maria', 'Google'];
+  voz = preferidas.map(nome => pt.find(v => v.name.includes(nome))).find(Boolean) || pt[0] || null;
+}
+if ('speechSynthesis' in window) {
+  escolherVoz();
+  speechSynthesis.onvoiceschanged = escolherVoz;
+}
+
+function falarFrase(frase) {
+  return new Promise(resolve => {
+    if (!frase) return resolve();
+    if (!('speechSynthesis' in window)) return setTimeout(resolve, 600 + frase.length * 60);
+    const limite = setTimeout(resolve, 3000 + frase.length * 120); // caso a voz trave
+    const u = new SpeechSynthesisUtterance(frase);
+    u.lang = 'pt-BR';
+    if (voz) u.voice = voz;
+    u.pitch = VOZ_TOM;
+    u.rate = VOZ_VELOCIDADE;
+    u.onend = u.onerror = () => { clearTimeout(limite); resolve(); };
+    speechSynthesis.speak(u);
+  });
+}
+
+async function falar(texto) {
+  mostrarBalao(texto);
+  estado('falando');
+  const frases = texto.match(/[^.!?…]+[.!?…]*/g) || [texto];
+  for (const frase of frases) await falarFrase(frase.trim());
+  tirar('falando');
+}
+
+// =====================================================================
+//  Sons (sintetizados, sem arquivos)
+// =====================================================================
+let audio, saidaAudio, bufferRuido;
+function ctx() {
+  if (!audio) {
+    audio = new AudioContext();
+    const compressor = audio.createDynamicsCompressor();
+    saidaAudio = audio.createGain();
+    saidaAudio.gain.value = .8;
+    saidaAudio.connect(compressor).connect(audio.destination);
+  }
+  return audio;
+}
+const agora = () => ctx().currentTime;
+const freqNota = n => 440 * Math.pow(2, (n - 69) / 12);
+
+function tom(freq, quando, dur, tipo = 'square', vol = .06, freqFim) {
+  const c = ctx();
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.type = tipo;
+  o.frequency.setValueAtTime(freq, quando);
+  if (freqFim) o.frequency.exponentialRampToValueAtTime(freqFim, quando + dur);
+  g.gain.setValueAtTime(.0001, quando);
+  g.gain.exponentialRampToValueAtTime(vol, quando + .01);
+  g.gain.exponentialRampToValueAtTime(.0001, quando + dur);
+  o.connect(g).connect(saidaAudio);
+  o.start(quando);
+  o.stop(quando + dur + .02);
+}
+
+function ruido(quando, dur, { tipo = 'highpass', freq = 6000, freqFim, vol = .05, q = 1, ataque = .005 } = {}) {
+  const c = ctx();
+  if (!bufferRuido) {
+    bufferRuido = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    const dados = bufferRuido.getChannelData(0);
+    for (let i = 0; i < dados.length; i++) dados[i] = Math.random() * 2 - 1;
+  }
+  const fonte = c.createBufferSource();
+  fonte.buffer = bufferRuido;
+  fonte.loop = true;
+  const filtro = c.createBiquadFilter();
+  filtro.type = tipo;
+  filtro.Q.value = q;
+  filtro.frequency.setValueAtTime(freq, quando);
+  if (freqFim) filtro.frequency.exponentialRampToValueAtTime(freqFim, quando + dur);
+  const g = c.createGain();
+  g.gain.setValueAtTime(.0001, quando);
+  g.gain.exponentialRampToValueAtTime(vol, quando + ataque);
+  g.gain.exponentialRampToValueAtTime(.0001, quando + dur);
+  fonte.connect(filtro).connect(g).connect(saidaAudio);
+  fonte.start(quando);
+  fonte.stop(quando + dur + .05);
+}
+
+function bumbo(t) {
+  const c = ctx();
+  const o = c.createOscillator();
+  const g = c.createGain();
+  o.frequency.setValueAtTime(150, t);
+  o.frequency.exponentialRampToValueAtTime(45, t + .14);
+  g.gain.setValueAtTime(.5, t);
+  g.gain.exponentialRampToValueAtTime(.001, t + .18);
+  o.connect(g).connect(saidaAudio);
+  o.start(t);
+  o.stop(t + .2);
+}
+
+const sfx = {
+  bip()   { const t = agora(); tom(988, t, .09, 'square', .05); tom(1480, t + .1, .12, 'square', .05); },
+  ligar() { const t = agora(); [523, 659, 784, 1047].forEach((f, i) => tom(f, t + i * .1, .18, 'triangle', .12)); },
+  pop()   { tom(400, agora(), .15, 'sine', .2, 1000); },
+  boing() { tom(150, agora(), .4, 'sine', .25, 600); },
+  tic()   { tom(1600, agora(), .05, 'square', .04); },
+  tada() {
+    const t = agora();
+    [72, 76, 79, 84].forEach((n, i) => tom(freqNota(n), t + i * .08, .2, 'triangle', .12));
+    [72, 76, 79, 84].forEach(n => tom(freqNota(n), t + .4, .9, 'triangle', .07));
+  },
+  subir() { const t = agora(); [72, 76, 79, 84, 88, 91].forEach((n, i) => tom(freqNota(n), t + i * .07, .18, 'sine', .12)); },
+  whoosh(dur = 1.4) { ruido(agora(), dur, { tipo: 'bandpass', freq: 300, freqFim: 3000, vol: .3, q: .8, ataque: dur * .4 }); },
+};
+
+// Musiquinha da dança: 8 compassos a 140 batidas por minuto
+const MELODIA = [
+  72, 76, 79, 76, 84, null, 79, null,
+  77, 81, 84, 81, 77, null, 81, null,
+  79, 83, 86, 83, 79, 77, 76, 74,
+  76, null, 72, null, 79, 79, 72, null,
+  84, 83, 81, 79, 81, null, 76, null,
+  77, 79, 81, 84, 81, null, 77, null,
+  79, 81, 83, 86, 83, 79, 74, 79,
+  84, null, 79, null, 72, null, null, null,
+];
+const BAIXO = [
+  48, 55, 48, 55, 41, 48, 41, 48, 43, 50, 43, 50, 48, 55, 48, 43,
+  45, 52, 45, 52, 41, 48, 41, 48, 43, 50, 43, 50, 48, 43, 48, null,
+];
+function tocarMusica() {
+  const batida = 60 / 140;
+  const colcheia = batida / 2;
+  const t0 = agora() + .08;
+  MELODIA.forEach((n, i) => n && tom(freqNota(n), t0 + i * colcheia, colcheia * .85, 'square', .045));
+  BAIXO.forEach((n, i) => n && tom(freqNota(n), t0 + i * batida, batida * .8, 'triangle', .16));
+  for (let i = 0; i < MELODIA.length; i++) {
+    const t = t0 + i * colcheia;
+    const pos = i % 8;
+    if (pos === 0 || pos === 4) bumbo(t);
+    if (pos === 2 || pos === 6) { ruido(t, .14, { freq: 1500, vol: .12 }); tom(190, t, .08, 'triangle', .08); }
+    ruido(t, .04, { freq: 8000, vol: pos % 2 ? .02 : .035 });
+  }
+  return MELODIA.length * colcheia;
+}
+
+// =====================================================================
+//  Efeitos visuais (confete, corações, estrelas...)
+// =====================================================================
+const CORES = ['#ff6f9c', '#ffc24b', '#2fbf96', '#3fa2ff', '#9b7bff'];
+
+function particula(conteudo, quadros, opcoes, classe = '') {
+  const el = document.createElement('div');
+  el.className = 'particula ' + classe;
+  if (conteudo) el.textContent = conteudo;
+  efeitos.appendChild(el);
+  el.animate(quadros, { fill: 'both', ...opcoes }).onfinish = () => el.remove();
+  return el;
+}
+
+function centroRobo() {
+  const r = roboSvg.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height * .45, largura: r.width, altura: r.height };
+}
+
+function flutuarEmojis(lista, quantidade = 6, espalhar = 1) {
+  const c = centroRobo();
+  for (let i = 0; i < quantidade; i++) {
+    const x = c.x + (Math.random() - .5) * c.largura * espalhar;
+    const y = c.y + (Math.random() - .3) * c.altura * .4;
+    const dx = aleatorio(-70, 70), sobe = aleatorio(220, 340);
+    particula(sortear(lista), [
+      { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(.3)`, opacity: 0 },
+      { transform: `translate(${x + dx * .3}px, ${y - 60}px) translate(-50%, -50%) scale(1)`, opacity: 1, offset: .2 },
+      { transform: `translate(${x + dx}px, ${y - sobe}px) translate(-50%, -50%) scale(1.1)`, opacity: 0 },
+    ], { duration: aleatorio(1800, 2800), delay: i * 110, easing: 'ease-out' }, 'emoji');
+  }
+}
+
+function chuvaDeConfete(quantidade = 120) {
+  for (let i = 0; i < quantidade; i++) {
+    const x = aleatorio(0, innerWidth);
+    const el = particula('', [
+      { transform: `translate(${x}px, -30px) rotate(0deg)` },
+      { transform: `translate(${x + aleatorio(-140, 140)}px, ${innerHeight + 40}px) rotate(${aleatorio(360, 1080)}deg)` },
+    ], { duration: aleatorio(2200, 3800), delay: aleatorio(0, 900), easing: 'cubic-bezier(.25,.6,.5,1)' });
+    const tamanho = aleatorio(8, 13);
+    Object.assign(el.style, {
+      width: `${tamanho}px`, height: `${tamanho * 1.5}px`,
+      background: sortear(CORES), borderRadius: Math.random() < .3 ? '50%' : '2px',
+    });
+  }
+}
+
+function explosaoConfete(quantidade = 70) {
+  const c = centroRobo();
+  for (let i = 0; i < quantidade; i++) {
+    const angulo = aleatorio(0, Math.PI * 2);
+    const dist = aleatorio(120, 340);
+    const dx = Math.cos(angulo) * dist, dy = Math.sin(angulo) * dist;
+    const el = particula('', [
+      { transform: `translate(${c.x}px, ${c.y}px) rotate(0deg) scale(.4)`, opacity: 1 },
+      { transform: `translate(${c.x + dx}px, ${c.y + dy - 80}px) rotate(${aleatorio(180, 540)}deg) scale(1)`, opacity: 1, offset: .45 },
+      { transform: `translate(${c.x + dx * 1.2}px, ${c.y + dy + 260}px) rotate(${aleatorio(600, 1000)}deg) scale(1)`, opacity: 0 },
+    ], { duration: aleatorio(1600, 2400), easing: 'cubic-bezier(.2,.8,.4,1)' });
+    Object.assign(el.style, { width: '10px', height: '14px', background: sortear(CORES), borderRadius: '2px' });
+  }
+}
+
+function chuvaDeEstrelas(quantidade = 30) {
+  for (let i = 0; i < quantidade; i++) {
+    const x = aleatorio(0, innerWidth);
+    particula(sortear(['⭐', '✨', '🌟']), [
+      { transform: `translate(${x}px, -40px) rotate(0deg)` },
+      { transform: `translate(${x - aleatorio(80, 200)}px, ${innerHeight + 40}px) rotate(${aleatorio(180, 540)}deg)` },
+    ], { duration: aleatorio(1200, 2000), delay: aleatorio(0, 1200), easing: 'ease-in' }, 'emoji');
+  }
+}
+
+function brilhos(quantidade = 14) {
+  const c = centroRobo();
+  for (let i = 0; i < quantidade; i++) {
+    const x = c.x + (Math.random() - .5) * c.largura * 1.6;
+    const y = c.y + (Math.random() - .5) * c.altura * 1.1;
+    particula('✨', [
+      { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(0) rotate(0deg)`, opacity: 0 },
+      { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(1.2) rotate(90deg)`, opacity: 1, offset: .5 },
+      { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(0) rotate(180deg)`, opacity: 0 },
+    ], { duration: 1000, delay: aleatorio(0, 1800) }, 'emoji');
+  }
+}
+
+// =====================================================================
+//  As 5 ações do robô
+// =====================================================================
+
+// 1 dedo: saudação e apresentação
+async function cumprimentar() {
+  const hora = new Date().getHours();
+  const periodo = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  estado('acenando');
+  olhos('feliz');
+  await falar(sortearSemRepetir('oi', [
+    `Oi! ${periodo}! Eu sou o Bip, um robozinho muito fofo. Adoro fazer amigos, dançar e contar curiosidades!`,
+    `Olá, olá! ${periodo}! Meu nome é Bip. Sou feito de parafusos, luzinhas e muito carinho. Vamos brincar juntos?`,
+    `Oiê! ${periodo}! Eu sou o Bip, o robô mais fofinho da galáxia. Prazer em te conhecer!`,
+  ]));
+  await espera(300);
+}
+
+// 2 dedos: curiosidade ou pergunta
+async function curiosidade() {
+  const item = sortearSemRepetir('curiosidade', CURIOSIDADES);
+  estado('pensando');
+  olhar(6, -7);
+  mostrarIcone(item.tipo === 'fato' ? '💡' : '❓');
+  sfx.pop();
+  await espera(700);
+  tirar('pensando');
+  olhar(0, 0);
+  await falar(item.texto);
+  if (item.tipo === 'fato') {
+    olhos('estrela');
+    await falar('Incrível, né?');
+  }
+  await espera(400);
+}
+
+// 3 dedos: dança com música
+async function dancar() {
+  olhos('feliz');
+  estado('comemorando');
+  await falar('Hora da festa! Vamos dançar!');
+  esconderBalao();
+  tirar('comemorando');
+  document.body.classList.add('festa');
+  estado('dancando');
+  const duracao = tocarMusica();
+  const notas = setInterval(() => flutuarEmojis(['🎵', '🎶', '🎵'], 2, 1.4), 600);
+  await espera(duracao * 1000);
+  clearInterval(notas);
+  tirar('dancando');
+  document.body.classList.remove('festa');
+  estado('comemorando');
+  explosaoConfete(60);
+  await falar('Eba! Que dança divertida!');
+}
+
+// 4 dedos: brincadeira (piada, charada ou esconde-esconde)
+async function rir() {
+  estado('rindo');
+  olhos('feliz');
+  boca('risada');
+  sfx.boing();
+  await falar('Rá, rá, rá!');
+  await espera(700);
+  tirar('rindo');
+  boca('sorriso');
+}
+
+async function brincadeira() {
+  const tipo = sortearSemRepetir('brincadeira', ['piada', 'charada', 'esconde']);
+
+  if (tipo === 'piada') {
+    const piada = sortearSemRepetir('piada', PIADAS);
+    await falar(piada.pergunta);
+    estado('pensando');
+    olhar(6, -7);
+    mostrarIcone('🤔');
+    await espera(1500);
+    tirar('pensando');
+    esconderIcone();
+    olhar(0, 0);
+    await falar(piada.resposta);
+    await rir();
+  }
+
+  if (tipo === 'charada') {
+    const charada = sortearSemRepetir('charada', CHARADAS);
+    await falar(`O que é, o que é? ${charada.pergunta}`);
+    estado('pensando');
+    olhar(6, -7);
+    mostrarIcone('🤔');
+    for (let i = 3; i >= 1; i--) {
+      mostrarBalao(`Pensa, pensa… ${i}`);
+      sfx.tic();
+      await espera(1000);
+    }
+    tirar('pensando');
+    esconderIcone();
+    olhar(0, 0);
+    olhos('feliz');
+    await falar(`É ${charada.resposta}!`);
+    await rir();
+  }
+
+  if (tipo === 'esconde') {
+    olhos('feliz');
+    await falar('Vamos brincar de esconde-esconde!');
+    estado('timido');
+    olhos('fechado');
+    await espera(500);
+    await robo.animate([
+      { transform: 'translateY(0) scale(1)', opacity: 1 },
+      { transform: 'translateY(45%) scale(.1)', opacity: 0 },
+    ], { duration: 600, easing: 'ease-in', fill: 'forwards' }).finished;
+    await falar('Cadê o Bip?');
+    await espera(1300);
+    tirar('timido');
+    olhos('estrela');
+    estado('comemorando');
+    sfx.pop();
+    await robo.animate([
+      { transform: 'translateY(45%) scale(.1)', opacity: 0 },
+      { transform: 'translateY(-6%) scale(1.12)', opacity: 1, offset: .7 },
+      { transform: 'translateY(0) scale(1)', opacity: 1 },
+    ], { duration: 650, easing: 'ease-out', fill: 'forwards' }).finished;
+    explosaoConfete(50);
+    await falar('Achou!');
+    await espera(500);
+  }
+}
+
+// 5 dedos: animação surpresa
+async function animacao() {
+  const tipo = sortearSemRepetir('animacao', ['foguete', 'coracao', 'magica']);
+
+  if (tipo === 'foguete') {
+    olhos('feliz');
+    await falar('Preparar foguete! Três, dois, um!');
+    esconderBalao();
+    estado('agachado');
+    await espera(350);
+    tirar('agachado');
+    estado('foguete');
+    sfx.whoosh(1.4);
+    await robo.animate([
+      { transform: 'translateY(0)' },
+      { transform: 'translateY(-130vh)' },
+    ], { duration: 1300, easing: 'cubic-bezier(.5,0,.8,.4)', fill: 'forwards' }).finished;
+    chuvaDeEstrelas(30);
+    await espera(1500);
+    await robo.animate([
+      { transform: 'translateY(-130vh)' },
+      { transform: 'translateY(16px)', offset: .8 },
+      { transform: 'translateY(0)' },
+    ], { duration: 1200, easing: 'ease-out', fill: 'forwards' }).finished;
+    tirar('foguete');
+    estado('comemorando');
+    sfx.tada();
+    explosaoConfete(90);
+    await falar('Tchanã! Voltei do espaço!');
+  }
+
+  if (tipo === 'coracao') {
+    olhos('coracao');
+    estado('comemorando');
+    sfx.subir();
+    robo.animate([
+      { transform: 'rotate(0deg) scale(1)' },
+      { transform: 'rotate(360deg) scale(1.12)', offset: .5 },
+      { transform: 'rotate(720deg) scale(1)' },
+    ], { duration: 1800, easing: 'ease-in-out' });
+    flutuarEmojis(['💖', '💕', '💗', '💞'], 22, 1.6);
+    await espera(900);
+    await falar('Eu adoro brincar com você! Você é demais!');
+    flutuarEmojis(['💖', '💕', '💗'], 10, 1.4);
+    await espera(1200);
+  }
+
+  if (tipo === 'magica') {
+    olhos('estrela');
+    estado('comemorando', 'arco-iris');
+    await falar('Abracadabra!');
+    sfx.tada();
+    chuvaDeConfete(140);
+    brilhos(16);
+    await espera(2300);
+    await falar('Que mágica colorida!');
+    await espera(600);
+  }
+}
+
+const ACOES = [
+  { n: 1, cor: '#ff6f9c', fn: cumprimentar },
+  { n: 2, cor: '#f2a516', fn: curiosidade },
+  { n: 3, cor: '#9b7bff', fn: dancar },
+  { n: 4, cor: '#2fbf96', fn: brincadeira },
+  { n: 5, cor: '#3fa2ff', fn: animacao },
+];
+
+// =====================================================================
+//  Controle: uma ação por vez
+// =====================================================================
+let ocupado = false;
+let iniciado = false;
+
+async function rodar(fn) {
+  if (ocupado) return;
+  ocupado = true;
+  try {
+    await fn();
+  } catch (erro) {
+    console.error(erro);
+  } finally {
+    resetarRobo();
+    esconderBalao(1500);
+    ocupado = false;
+  }
+}
+
+function executar(n) {
+  if (!iniciado) return iniciar();
+  const acao = ACOES[n - 1];
+  if (!acao || ocupado) return;
+  sfx.bip();
+  rodar(acao.fn);
+}
+
+addEventListener('keydown', e => {
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 5) executar(n);
+});
+robo.addEventListener('click', () => { if (iniciado && !ocupado) rodar(rir); });
+
+// =====================================================================
+//  Câmera e detecção de mãos
+// =====================================================================
+let detector = null;
+
+function mostrarStatus(texto, erro = false) {
+  if (statusEl.textContent !== texto) statusEl.textContent = texto;
+  painel.classList.toggle('erro', erro);
+}
+
+async function ligarCamera() {
+  mostrarStatus('Ligando a câmera…');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    document.body.classList.add('camera-ligada');
+    return true;
+  } catch (erro) {
+    console.error(erro);
+    const mensagem = erro.name === 'NotAllowedError'
+      ? 'Você não deixou usar a câmera. Permita a câmera e aperte F5. Enquanto isso, use as teclas 1 a 5!'
+      : 'Não consegui ligar a câmera. Feche outros programas que estejam usando ela (como o webcam.py) e aperte F5.';
+    mostrarStatus(mensagem, true);
+    return false;
+  }
+}
+
+async function carregarDetector() {
+  mostrarStatus('Carregando o detector de mãos…');
+  try {
+    const { FilesetResolver, HandLandmarker } = await import(`${CDN}/vision_bundle.mjs`);
+    const arquivos = await FilesetResolver.forVisionTasks(`${CDN}/wasm`);
+    const opcoes = delegate => ({
+      baseOptions: { modelAssetPath: MODELO_MAO, delegate },
+      runningMode: 'VIDEO',
+      numHands: 1,
+      minHandDetectionConfidence: .6,
+      minHandPresenceConfidence: .6,
+      minTrackingConfidence: .5,
+    });
+    try {
+      detector = await HandLandmarker.createFromOptions(arquivos, opcoes('GPU'));
+    } catch {
+      detector = await HandLandmarker.createFromOptions(arquivos, opcoes('CPU'));
+    }
+    mostrarStatus('Mostre sua mão para a câmera ✋');
+    agendarQuadro();
+  } catch (erro) {
+    console.error(erro);
+    mostrarStatus('Não consegui carregar o detector de mãos (precisa de internet). Use as teclas 1 a 5!', true);
+  }
+}
+
+// Conta os dedos levantados: [polegar, indicador, médio, anelar, mindinho]
+function contarDedos(pontos) {
+  const w = canvas.width || 640, h = canvas.height || 480;
+  const P = pontos.map(p => ({ x: p.x * w, y: p.y * h }));
+  const dist = (a, b) => Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y);
+  const palma = dist(0, 9) || 1;
+  const polegar = dist(4, 17) > dist(3, 17) * LIMITE_POLEGAR && dist(4, 5) > palma * .4;
+  const outros = [[8, 6], [12, 10], [16, 14], [20, 18]]
+    .map(([ponta, junta]) => dist(ponta, 0) > dist(junta, 0) * LIMITE_DEDO);
+  return [polegar, ...outros];
+}
+
+const LIGACOES = [
+  [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
+];
+const PONTAS = [4, 8, 12, 16, 20];
+
+function desenharMao(pontos, dedos, cor) {
+  const w = canvas.width, h = canvas.height;
+  pincel.clearRect(0, 0, w, h);
+  if (!pontos) return;
+  const escala = Math.max(1, w / 640);
+  const P = pontos.map(p => [p.x * w, p.y * h]);
+  pincel.lineCap = 'round';
+  pincel.lineWidth = 4 * escala;
+  pincel.strokeStyle = 'rgba(255, 255, 255, .8)';
+  pincel.beginPath();
+  for (const [a, b] of LIGACOES) { pincel.moveTo(...P[a]); pincel.lineTo(...P[b]); }
+  pincel.stroke();
+  PONTAS.forEach((i, k) => {
+    pincel.beginPath();
+    pincel.arc(...P[i], (dedos[k] ? 10 : 5) * escala, 0, Math.PI * 2);
+    pincel.fillStyle = dedos[k] ? cor : 'rgba(255, 255, 255, .7)';
+    pincel.fill();
+  });
+}
+
+// Suaviza a contagem: usa o valor que mais apareceu nos últimos quadros
+const historico = [];
+function contagemSuave(n) {
+  historico.push(n);
+  if (historico.length > QUADROS_SUAVIZAR) historico.shift();
+  const votos = new Map();
+  for (const v of historico) votos.set(v, (votos.get(v) || 0) + 1);
+  let melhor = n, maior = 0;
+  for (const [v, qtd] of votos) if (qtd > maior || (qtd === maior && v === n)) { melhor = v; maior = qtd; }
+  return melhor;
+}
+
+let candidato, desde = 0, ultimoDisparado = null;
+function processarContagem(n, instante) {
+  if (n !== candidato) { candidato = n; desde = instante; }
+  const tempo = instante - desde;
+  const podeDisparar = n >= 1 && !ocupado && n !== ultimoDisparado;
+
+  painel.style.setProperty('--progresso', podeDisparar ? Math.min(1, tempo / SEGURAR_MS) : 0);
+  painel.style.setProperty('--cor-atual', n ? ACOES[n - 1].cor : 'var(--tinta)');
+  numeroEl.textContent = n ?? '–';
+  numeroTextoEl.textContent = n === 1 ? 'dedo' : 'dedos';
+
+  if (tempo >= SEGURAR_MS) {
+    if (!n) ultimoDisparado = null;                        // mão fechada ou abaixada: pode repetir
+    else if (podeDisparar) { ultimoDisparado = n; executar(n); }
+  }
+
+  if (n == null) mostrarStatus('Mostre sua mão para a câmera ✋');
+  else if (ocupado) mostrarStatus('O Bip está ocupado. Espere ele terminar!');
+  else if (n === 0) mostrarStatus('Levante alguns dedinhos!');
+  else if (n === ultimoDisparado) mostrarStatus('Para repetir, abaixe a mão e mostre de novo.');
+  else mostrarStatus('Segura aí…');
+}
+
+// Roda a detecção a cada quadro novo da câmera (sem esperar a tela)
+function agendarQuadro() {
+  if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(quadro);
+  else requestAnimationFrame(quadro);
+}
+
+let ultimoTempoVideo = -1, quadrosSemMao = 0;
+function quadro() {
+  agendarQuadro();
+  if (!detector || video.readyState < 2 || video.currentTime === ultimoTempoVideo) return;
+  ultimoTempoVideo = video.currentTime;
+
+  const instante = performance.now();
+  let resultado;
+  try { resultado = detector.detectForVideo(video, instante); } catch { return; }
+
+  const pontos = resultado.landmarks?.[0];
+  const dedos = pontos ? contarDedos(pontos) : [];
+  const bruto = pontos ? dedos.filter(Boolean).length : null;
+  desenharMao(pontos, dedos, bruto ? ACOES[bruto - 1].cor : '#fff');
+  processarContagem(contagemSuave(bruto), instante);
+
+  // Os olhos do Bip seguem a sua mão
+  if (pontos) {
+    quadrosSemMao = 0;
+    if (!robo.classList.contains('pensando')) {
+      const centro = pontos[9];
+      olhar(((1 - centro.x) - .5) * 18, (centro.y - .5) * 12);
+    }
+  } else if (++quadrosSemMao === 30 && !robo.classList.contains('pensando')) {
+    olhar(0, 0);
+  }
+}
+
+// =====================================================================
+//  Início
+// =====================================================================
+async function acordar() {
+  tirar('dormindo');
+  olhos('feliz');
+  estado('comemorando');
+  sfx.ligar();
+  await espera(300);
+  await falar('Bip bip! Estou acordado! Mostre seus dedinhos para brincar comigo!');
+}
+
+async function iniciar() {
+  if (iniciado) return;
+  iniciado = true;
+  $('inicio').classList.add('escondido');
+  document.body.classList.add('iniciado');
+  ctx().resume();
+  escolherVoz();
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  rodar(acordar);
+  if (await ligarCamera()) await carregarDetector();
+}
+
+botaoIniciar.addEventListener('click', iniciar);
+</script>
+</body>
+</html>
