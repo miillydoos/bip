@@ -1,0 +1,451 @@
+/* =====================================================================
+   Bip · Assistente interativo por gestos
+   ===================================================================== */
+
+:root {
+  --fundo: #070b14;
+  --painel: rgba(10, 14, 24, .84);
+  --borda: rgba(255, 255, 255, .09);
+  --texto: #e8edf6;
+  --texto-suave: #8f9bb3;
+  --ciano: #3fd8ff;
+  --violeta: #7c6cff;
+  --rosa: #ff4fa3;
+  --verde: #2ee6a6;
+  --ambar: #ffb547;
+  --grafite: #232a3a;
+
+  --batida: .4839s;                            /* 124 batidas por minuto */
+  --altura-robo: clamp(200px, 52vh, 500px);
+
+  --seguro-topo: env(safe-area-inset-top, 0px);
+  --seguro-base: env(safe-area-inset-bottom, 0px);
+  --seguro-esq: env(safe-area-inset-left, 0px);
+  --seguro-dir: env(safe-area-inset-right, 0px);
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+
+body {
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+  color: var(--texto);
+  background:
+    radial-gradient(60vmax 60vmax at 85% 8%, rgba(124, 108, 255, .14), transparent 60%),
+    radial-gradient(50vmax 50vmax at 8% 92%, rgba(63, 216, 255, .1), transparent 60%),
+    var(--fundo);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- Câmera (tela cheia, imagem inteira) ---------- */
+.camera { position: fixed; inset: 0; z-index: 0; }
+body.camera-ligada .camera { background: #04060c; }
+.camera video,
+.camera canvas {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: contain;
+  transform: scaleX(-1);
+  opacity: 0;
+  transition: opacity .4s;
+}
+body.camera-ligada .camera video,
+body.camera-ligada .camera canvas { opacity: 1; }
+
+/* ---------- Camadas de efeito ---------- */
+.festa-escuro {
+  position: fixed; inset: 0; z-index: 1;
+  background: rgba(5, 4, 20, .55);
+  opacity: 0; transition: opacity .5s; pointer-events: none;
+}
+.festa-luzes {
+  position: fixed; inset: 0; z-index: 2;
+  opacity: 0; transition: opacity .5s; pointer-events: none;
+  mix-blend-mode: screen; overflow: hidden;
+}
+body.festa .festa-escuro { opacity: 1; }
+body.festa .festa-luzes { opacity: .9; }
+.festa-luzes i {
+  position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%;
+  background: radial-gradient(closest-side, currentColor, transparent);
+  animation: moverLuz calc(var(--batida) * 4) ease-in-out infinite alternate;
+  will-change: transform;
+}
+.festa-luzes i:nth-child(1) { color: var(--ciano); left: -15vmax; top: -20vmax; }
+.festa-luzes i:nth-child(2) { color: var(--violeta); right: -15vmax; top: -10vmax; animation-delay: calc(var(--batida) * -1); }
+.festa-luzes i:nth-child(3) { color: var(--rosa); left: 5vmax; bottom: -30vmax; animation-delay: calc(var(--batida) * -2); }
+.festa-luzes i:nth-child(4) { color: var(--verde); right: 0; bottom: -25vmax; animation-delay: calc(var(--batida) * -3); }
+@keyframes moverLuz { from { transform: translate(0, 0) scale(1); } to { transform: translate(15%, 10%) scale(1.2); } }
+
+.grade {
+  position: fixed; inset: 0; z-index: 3; pointer-events: none;
+  opacity: 0; transition: opacity .4s;
+  background-image:
+    linear-gradient(rgba(63, 216, 255, .12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(63, 216, 255, .12) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+body.varrendo .grade { opacity: 1; }
+
+/* ---------- Painel de leitura ---------- */
+.hud {
+  --progresso: 0;
+  position: fixed; z-index: 10;
+  top: calc(16px + var(--seguro-topo));
+  left: calc(16px + var(--seguro-esq));
+  display: none; align-items: center; gap: 14px;
+  min-width: 250px;
+  max-width: min(420px, calc(100vw - 96px));
+  padding: 12px 18px 14px 14px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+  overflow: hidden;
+}
+body.iniciado .hud { display: flex; }
+.hud-numero {
+  display: flex; flex-direction: column; align-items: center;
+  min-width: 48px; padding-right: 14px;
+  border-right: 1px solid var(--borda);
+}
+.hud-numero b {
+  font: 600 34px/1 "Space Grotesk", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--cor-atual, var(--texto));
+  transition: color .2s;
+}
+.hud-numero small {
+  margin-top: 4px; font-size: 11px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--texto-suave);
+}
+.hud-status { font-size: 14px; line-height: 1.4; }
+.hud.erro { border-color: rgba(255, 90, 120, .5); }
+.hud.erro .hud-status { color: #ffb3c1; }
+.hud-barra {
+  position: absolute; left: 0; bottom: 0; height: 3px;
+  width: calc(var(--progresso) * 100%);
+  background: var(--cor-atual, var(--ciano));
+}
+
+.botao-ajuda {
+  position: fixed; z-index: 10;
+  top: calc(16px + var(--seguro-topo));
+  right: calc(16px + var(--seguro-dir));
+  width: 44px; height: 44px;
+  display: none; place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--borda);
+  background: var(--painel);
+  color: var(--texto);
+  font: 600 18px "Space Grotesk", sans-serif;
+  cursor: pointer;
+  transition: color .2s, border-color .2s;
+}
+body.iniciado .botao-ajuda { display: grid; }
+.botao-ajuda:hover { color: var(--ciano); border-color: rgba(63, 216, 255, .5); }
+
+/* ---------- Robô ---------- */
+.robo-area {
+  position: fixed; z-index: 5;
+  left: calc(2vw + var(--seguro-esq));
+  bottom: calc(1vh + var(--seguro-base));
+  display: flex; flex-direction: column; align-items: center;
+  pointer-events: none;
+}
+#robo {
+  position: relative;
+  height: var(--altura-robo);
+  aspect-ratio: 300 / 420;
+  transform-origin: 50% 55%;
+  pointer-events: auto;
+  cursor: pointer;
+  will-change: transform;
+  -webkit-tap-highlight-color: transparent;
+}
+.robo-brilho {
+  position: absolute; inset: 4% -18% 12%; border-radius: 50%;
+  background: radial-gradient(closest-side, currentColor, transparent);
+  color: rgba(63, 216, 255, .13);
+  pointer-events: none;
+}
+.robo-anima {
+  position: relative; width: 100%; height: 100%;
+  animation: flutuar 2.6s ease-in-out infinite alternate;
+  will-change: transform;
+}
+#robo svg {
+  display: block; width: 100%; height: 100%; overflow: visible;
+  transform-origin: 50% 85%;
+  transition: transform .3s;
+}
+.robo-sombra {
+  width: 58%; height: 22px;
+  margin-top: calc(var(--altura-robo) * -.11);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(63, 216, 255, .4), transparent);
+  animation: sombra 2.6s ease-in-out infinite alternate;
+}
+@keyframes flutuar { from { transform: translateY(0); } to { transform: translateY(-12px); } }
+@keyframes sombra { from { transform: scale(1); opacity: 1; } to { transform: scale(.8); opacity: .55; } }
+
+/* Legenda (fala do robô) */
+.legenda {
+  position: absolute; z-index: 6;
+  left: 88%; top: 12%;
+  width: max-content;
+  max-width: min(380px, 42vw);
+  padding: 14px 18px 15px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-left: 3px solid var(--ciano);
+  border-radius: 14px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .35);
+  opacity: 0; transform: translateY(8px);
+  transition: opacity .25s, transform .25s;
+  pointer-events: none;
+}
+.legenda.visivel { opacity: 1; transform: none; }
+.legenda small {
+  display: block; margin-bottom: 4px;
+  font-size: 11px; font-weight: 600; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--ciano);
+}
+.legenda p { font-size: 17px; line-height: 1.5; }
+.legenda p.grande { font: 600 32px/1.2 "Space Grotesk", sans-serif; letter-spacing: .02em; }
+
+/* Etiqueta acima da cabeça */
+.chip {
+  position: absolute; left: 50%; top: 3%;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--painel);
+  border: 1px solid rgba(63, 216, 255, .4);
+  color: var(--ciano);
+  font-size: 11px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0; transform: translate(-50%, 6px);
+  transition: opacity .25s, transform .25s;
+  pointer-events: none;
+}
+.chip.visivel { opacity: 1; transform: translate(-50%, 0); }
+
+/* Anéis de órbita */
+.orbitas { position: absolute; left: 50%; top: 45%; opacity: 0; transition: opacity .4s; pointer-events: none; }
+.robo.orbitando .orbitas { opacity: 1; }
+.orbitas i {
+  --inicio: -18deg;
+  position: absolute;
+  width: calc(var(--altura-robo) * .95); height: calc(var(--altura-robo) * .28);
+  left: calc(var(--altura-robo) * -.475); top: calc(var(--altura-robo) * -.14);
+  border: 2px solid rgba(63, 216, 255, .7); border-radius: 50%;
+  color: var(--ciano);
+  animation: orbitar 1.6s linear infinite;
+}
+.orbitas i:nth-child(2) { --inicio: 22deg; border-color: rgba(124, 108, 255, .7); color: var(--violeta); animation-duration: 2.2s; animation-direction: reverse; }
+.orbitas i::after {
+  content: ""; position: absolute; left: 50%; top: -6px;
+  width: 10px; height: 10px; margin-left: -5px; border-radius: 50%;
+  background: currentColor;
+}
+@keyframes orbitar { from { transform: rotate(var(--inicio)); } to { transform: rotate(calc(var(--inicio) + 360deg)); } }
+
+/* ---------- Partes do robô (SVG) ---------- */
+.braco, .braco .mexe { transform-box: fill-box; transform-origin: 50% 12%; }
+.braco { transition: transform .45s cubic-bezier(.34, 1.4, .64, 1); }
+#cabeca { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .4s; }
+#olhos { transition: transform .25s ease-out; }
+
+.piscar { transform-box: fill-box; transform-origin: center; animation: piscar 5s infinite; }
+@keyframes piscar { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+
+.led-lateral, .sensor { animation: respirar 2.4s ease-in-out infinite alternate; }
+@keyframes respirar { from { opacity: .45; } to { opacity: 1; } }
+.nucleo { transform-box: fill-box; transform-origin: center; animation: nucleo 2.4s ease-in-out infinite; }
+@keyframes nucleo { 0%, 100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.12); opacity: 1; } }
+.robo.dormindo .led-lateral, .robo.dormindo .sensor, .robo.dormindo .nucleo, .robo.dormindo .nucleo-centro { animation: none; opacity: .25; }
+
+.varredura { animation: varrerOlho .8s ease-in-out infinite alternate; }
+@keyframes varrerOlho { from { transform: translateX(0); } to { transform: translateX(72px); } }
+
+/* Variações de olhos e boca: só uma aparece por vez */
+.ov, .bc, .bc-falar { display: none; }
+.robo[data-olhos="normal"] .ov-normal,
+.robo[data-olhos="feliz"] .ov-feliz,
+.robo[data-olhos="fechado"] .ov-fechado,
+.robo[data-olhos="foco"] .ov-foco,
+.robo[data-olhos="scan"] .ov-scan { display: inline; }
+.robo[data-boca="repouso"] .bc-repouso,
+.robo[data-boca="sorriso"] .bc-sorriso,
+.robo[data-boca="risada"] .bc-risada { display: inline; }
+.robo.falando .bc { display: none; }
+.robo.falando .bc-falar { display: inline; }
+.bc-falar rect { transform-box: fill-box; transform-origin: center; animation: equalizador .3s ease-in-out infinite alternate; }
+.bc-falar rect:nth-child(2) { animation-duration: .36s; animation-delay: -.1s; }
+.bc-falar rect:nth-child(3) { animation-duration: .26s; animation-delay: -.2s; }
+.bc-falar rect:nth-child(4) { animation-duration: .34s; animation-delay: -.05s; }
+.bc-falar rect:nth-child(5) { animation-duration: .28s; animation-delay: -.15s; }
+@keyframes equalizador { from { transform: scaleY(.2); } to { transform: scaleY(1); } }
+
+/* Estados */
+.robo.dormindo .robo-anima { animation-duration: 4s; }
+
+.robo.acenando #braco-dir { transform: rotate(-150deg); }
+.robo.acenando #braco-dir .mexe { animation: mexer .34s ease-in-out infinite alternate; }
+@keyframes mexer { from { transform: rotate(-12deg); } to { transform: rotate(12deg); } }
+
+.robo.pensando #braco-dir { transform: rotate(120deg); }
+.robo.pensando #cabeca { transform: rotate(6deg); }
+
+.robo.comemorando #braco-esq { transform: rotate(150deg); }
+.robo.comemorando #braco-dir { transform: rotate(-150deg); }
+.robo.comemorando .braco .mexe { animation: mexer .28s ease-in-out infinite alternate; }
+.robo.comemorando .robo-anima { animation: pular .5s ease-in-out infinite; }
+
+.robo.rindo #braco-esq { transform: rotate(-40deg); }
+.robo.rindo #braco-dir { transform: rotate(40deg); }
+.robo.rindo svg { animation: tremer .12s linear infinite; }
+
+.robo.cutucado .robo-anima { animation: pular .45s ease-in-out 2; }
+
+.robo.dancando .robo-anima { animation: pular var(--batida) ease-in-out infinite; }
+.robo.dancando svg { animation: balancar calc(var(--batida) * 2) ease-in-out infinite; }
+.robo.dancando #braco-esq { animation: dancaEsq calc(var(--batida) * 2) ease-in-out infinite; }
+.robo.dancando #braco-dir { animation: dancaDir calc(var(--batida) * 2) ease-in-out infinite; }
+.robo.dancando #cabeca { animation: cabecaDanca var(--batida) ease-in-out infinite alternate; }
+.robo.dancando .robo-brilho { color: rgba(124, 108, 255, .35); animation: pulsoBatida var(--batida) ease-out infinite; }
+
+.robo.agachado svg { transform: scaleY(.9); }
+
+#jato { opacity: 0; transition: opacity .2s; }
+.robo.propulsor #jato { opacity: 1; }
+#jato path { transform-box: fill-box; transform-origin: 50% 0; animation: chama .07s ease-in-out infinite alternate; }
+
+@keyframes pular { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
+@keyframes tremer { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+@keyframes balancar { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes dancaEsq { 0%, 100% { transform: rotate(30deg); } 50% { transform: rotate(150deg); } }
+@keyframes dancaDir { 0%, 100% { transform: rotate(-150deg); } 50% { transform: rotate(-30deg); } }
+@keyframes cabecaDanca { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+@keyframes pulsoBatida { from { transform: scale(1.1); } to { transform: scale(.95); } }
+@keyframes chama { from { transform: scaleY(.85); } to { transform: scaleY(1.15); } }
+
+/* ---------- Partículas e efeitos ---------- */
+.efeitos { position: fixed; inset: 0; z-index: 20; pointer-events: none; overflow: hidden; }
+.particula { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
+.ponto-luz {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 20%, currentColor 45%, transparent 72%);
+}
+.anel { border: 2px solid currentColor; border-radius: 50%; }
+.confete { width: 6px; height: 14px; border-radius: 2px; background: currentColor; }
+.rastro { width: 2px; background: linear-gradient(to bottom, transparent, currentColor); }
+.linha-varredura {
+  width: 100vw; height: 3px;
+  background: linear-gradient(90deg, transparent, var(--ciano) 20%, var(--ciano) 80%, transparent);
+  box-shadow: 0 0 20px var(--ciano);
+}
+
+/* ---------- Tela inicial ---------- */
+.inicio {
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: center;
+  padding: 24px;
+  padding-left: max(24px, min(30vw, 420px));
+  background: rgba(5, 8, 16, .35);
+  overflow-y: auto;
+  transition: opacity .35s;
+}
+.inicio.escondido { opacity: 0; pointer-events: none; }
+.inicio-cartao {
+  width: min(500px, 100%);
+  margin: auto;
+  padding: 32px;
+  background: rgba(12, 17, 30, .94);
+  border: 1px solid var(--borda);
+  border-radius: 24px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .5);
+}
+.marca { display: flex; align-items: center; gap: 10px; font: 700 20px "Space Grotesk", sans-serif; }
+.marca svg { width: 36px; height: 36px; }
+.inicio-cartao h1 {
+  margin-top: 18px;
+  font: 600 clamp(24px, 3vw, 30px)/1.15 "Space Grotesk", sans-serif;
+  letter-spacing: -.01em;
+}
+.inicio-cartao p { margin-top: 10px; font-size: 16px; line-height: 1.5; color: var(--texto-suave); }
+.gestos { list-style: none; display: grid; gap: 8px; margin: 22px 0 26px; }
+.gestos li {
+  display: flex; align-items: center; gap: 12px;
+  padding: 9px 12px; border-radius: 12px;
+  background: rgba(255, 255, 255, .03);
+  border: 1px solid var(--borda);
+  font-size: 15px;
+}
+.gestos b {
+  display: grid; place-items: center; flex: none;
+  width: 30px; height: 30px; border-radius: 8px;
+  font: 600 15px "Space Grotesk", sans-serif;
+  color: var(--cor);
+  background: color-mix(in srgb, var(--cor) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cor) 45%, transparent);
+}
+.botao {
+  width: 100%; padding: 15px 20px;
+  border: 0; border-radius: 12px;
+  background: linear-gradient(180deg, #62e2ff, #27b9e4);
+  color: #031018;
+  font: 600 16px "Inter", sans-serif;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(63, 216, 255, .25);
+  transition: transform .15s, box-shadow .15s;
+}
+.botao:hover { transform: translateY(-1px); box-shadow: 0 14px 30px rgba(63, 216, 255, .35); }
+.botao:active { transform: translateY(1px); }
+.botao:focus-visible, .botao-ajuda:focus-visible { outline: 2px solid var(--ciano); outline-offset: 3px; }
+.inicio-cartao small {
+  display: block; margin-top: 14px; text-align: center;
+  font-size: 13px; line-height: 1.5; color: var(--texto-suave);
+}
+
+/* ---------- Telas pequenas (celular e tablet em pé) ---------- */
+@media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
+  :root { --altura-robo: clamp(160px, 30vh, 300px); }
+
+  .robo-area { left: 0; right: 0; }
+
+  .legenda {
+    position: fixed;
+    left: calc(12px + var(--seguro-esq));
+    right: calc(12px + var(--seguro-dir));
+    top: auto;
+    bottom: calc(var(--altura-robo) + 1vh + 16px + var(--seguro-base));
+    width: auto; max-width: none;
+  }
+  .legenda p { font-size: 16px; }
+
+  .hud {
+    top: calc(12px + var(--seguro-topo));
+    left: calc(12px + var(--seguro-esq));
+    min-width: 0;
+    max-width: calc(100vw - 80px);
+    padding: 10px 14px 12px 12px;
+  }
+  .hud-numero b { font-size: 28px; }
+  .hud-status { font-size: 13px; }
+  .botao-ajuda { top: calc(12px + var(--seguro-topo)); right: calc(12px + var(--seguro-dir)); }
+
+  .inicio { padding: 16px; }
+  .inicio-cartao { padding: 24px 20px; border-radius: 20px; }
+  .gestos { margin: 18px 0 20px; }
+}
+
+/* Celular deitado: pouca altura */
+@media (max-height: 480px) and (orientation: landscape) {
+  :root { --altura-robo: clamp(140px, 55vh, 260px); }
+  .inicio { align-items: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .robo-anima, .robo-sombra, .piscar, .festa-luzes i, .led-lateral, .sensor, .nucleo { animation: none !important; }
+}
